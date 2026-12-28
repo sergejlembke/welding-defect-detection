@@ -1,14 +1,23 @@
+import importlib.util
 import io
-from PIL import Image
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
+
 from src.app import app
 
-client = TestClient(app)
+WEIGHTS_AVAILABLE = any(Path("outputs").glob("yolov11_runs/**/weights/best.pt")) and (
+    importlib.util.find_spec("torch") is not None
+)
+pytestmark = pytest.mark.skipif(not WEIGHTS_AVAILABLE, reason="No trained weights available")
 
 
 def test_health_endpoint() -> None:
     """Verify that the health check endpoint returns status 200 and device info."""
-    response = client.get("/health")
+    with TestClient(app) as client:
+        response = client.get("/health")
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "healthy"
@@ -19,7 +28,8 @@ def test_health_endpoint() -> None:
 def test_predict_invalid_file_format() -> None:
     """Verify that non-image file uploads are rejected with HTTP 400 Bad Request."""
     files = {"file": ("test.txt", b"invalid text payload", "text/plain")}
-    response = client.post("/predict", files=files)
+    with TestClient(app) as client:
+        response = client.post("/predict", files=files)
     assert response.status_code == 400
     assert "Invalid image format" in response.json()["detail"]
 
@@ -33,7 +43,8 @@ def test_predict_valid_image_payload() -> None:
     img_bytes = img_byte_arr.getvalue()
 
     files = {"file": ("test_welding_seam.png", img_bytes, "image/png")}
-    response = client.post("/predict", files=files)
+    with TestClient(app) as client:
+        response = client.post("/predict", files=files)
 
     assert response.status_code == 200
     data = response.json()
