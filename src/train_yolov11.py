@@ -33,7 +33,11 @@ def main(cfg: DictConfig) -> None:
     logger.info(f"MLflow Tracking URI: {tracking_uri} | Experiment: {experiment_name}")
 
     # Resolve target device specification for Distributed Data Parallel (DDP)
-    device = list(cfg.device) if hasattr(cfg.device, "__iter__") and not isinstance(cfg.device, str) else cfg.device
+    device = (
+        list(cfg.device)
+        if hasattr(cfg.device, "__iter__") and not isinstance(cfg.device, str)
+        else cfg.device
+    )
 
     # Define unique run identifier and target project output directory
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -46,7 +50,9 @@ def main(cfg: DictConfig) -> None:
     # Extract hyperparameter dictionary from Hydra configuration and narrow type for PyCharm
     raw_hyperparams = OmegaConf.to_container(cfg.model.hyperparameters, resolve=True)
     if not isinstance(raw_hyperparams, dict):
-        raise TypeError(f"Expected hyperparameters to be a dict, got {type(raw_hyperparams).__name__}")
+        raise TypeError(
+            f"Expected hyperparameters to be a dict, got {type(raw_hyperparams).__name__}"
+        )
     hyperparams: dict = raw_hyperparams
 
     logger.info(f"Starting execution for run '{run_name}' on target device(s): {device}...")
@@ -91,7 +97,9 @@ def main(cfg: DictConfig) -> None:
 
         mlflow.log_artifact(str(log_path))
 
-    logger.info(f"Training run '{run_name}' completed successfully. Execution log saved to {log_path}")
+    logger.info(
+        f"Training run '{run_name}' completed successfully. Execution log saved to {log_path}"
+    )
 
 
 if __name__ == "__main__":
