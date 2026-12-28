@@ -1,0 +1,5 @@
+gating:
+  tau_good_clear: 0.55
+  tau_low_bad_weld: 0.05
+  tau_low_defect: 0.05
+  nms_iou: 0.45
