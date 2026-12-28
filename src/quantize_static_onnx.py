@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import random
 import time
+from collections import defaultdict
 from pathlib import Path
 
 import cv2
@@ -15,7 +17,8 @@ from onnxruntime.quantization import (
 )
 from onnxruntime.quantization.shape_inference import quant_pre_process
 
-from src.benchmark_onnx import DEFAULT_VAL_DIR, preprocess_letterbox, resolve_val_dir
+from src.benchmark_onnx import DEFAULT_VAL_DIR, resolve_val_dir
+from src.inference.onnx_postprocess import letterbox
 
 
 class WeldingCalibrationReader(CalibrationDataReader):
@@ -43,17 +46,13 @@ class WeldingCalibrationReader(CalibrationDataReader):
                     flush=True,
                 )
 
-            tensor, _, _, _ = preprocess_letterbox(img, self.input_size)
+            tensor, _, _, _ = letterbox(img, self.input_size)
             return {self.input_name: tensor}
         return None
 
 
-import random
-from collections import defaultdict
-
-
 def select_stratified_calib_images(
-        val_images_dir: Path, num_images: int = 36, seed: int = 42
+    val_images_dir: Path, num_images: int = 36, seed: int = 42
 ) -> list[Path]:
     """
     Wählt reproduzierbar eine ausgewogene Mischung aus allen Klassen (bad_weld, good_weld, defect)
@@ -111,8 +110,8 @@ def select_stratified_calib_images(
 
 
 def run_static_quantization(
-        export_dir: Path = Path("outputs/onnx_export"),
-        num_calib_images: int = 100,
+    export_dir: Path = Path("outputs/onnx_export"),
+    num_calib_images: int = 100,
 ) -> None:
     fp32_path = export_dir / "yolov11x_weld_cam.onnx"
     preproc_path = export_dir / "yolov11x_weld_cam_preproc.onnx"
@@ -130,7 +129,10 @@ def run_static_quantization(
             skip_symbolic_shape=False,
         )
     except Exception as exc:
-        print(f"  Symbolic Shape Inference übersprungen ({exc}), nutze Standard-Pre-Processing...", flush=True)
+        print(
+            f"  Symbolic Shape Inference übersprungen ({exc}), nutze Standard-Pre-Processing...",
+            flush=True,
+        )
         quant_pre_process(
             input_model_path=str(fp32_path),
             output_model_path=str(preproc_path),
