@@ -6,6 +6,7 @@ opencv-python-headless>=4.8.0
 onnx
 onnxscript
 onnxruntime
+onnxconverter-common
 
 # Web API & Serving
 fastapi>=0.100.0
