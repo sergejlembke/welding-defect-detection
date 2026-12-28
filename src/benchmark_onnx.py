@@ -8,6 +8,15 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from src.gating import decide_part
+from src.inference.onnx_postprocess import (
+    class_aware_nms,
+    decode_predictions,
+)
+from src.inference.onnx_postprocess import (
+    letterbox as preprocess_letterbox,
+)
+
 DEFAULT_VAL_DIR = Path(
     "data/raw_welding_dataset/The Welding Defect Dataset - v2/"
     "The Welding Defect Dataset - v2/valid/images"
@@ -71,25 +80,6 @@ def generate_side_by_side_cam(
     return np.hstack([crop_bgr, overlay_bgr])
 
 
-def preprocess_letterbox(
-    image_bgr: np.ndarray, input_size: int
-) -> tuple[np.ndarray, float, int, int]:
-    orig_h, orig_w = image_bgr.shape[:2]
-    scale = min(input_size / orig_w, input_size / orig_h)
-    new_w, new_h = int(round(orig_w * scale)), int(round(orig_h * scale))
-
-    resized = cv2.resize(image_bgr, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
-    pad_x = (input_size - new_w) // 2
-    pad_y = (input_size - new_h) // 2
-
-    canvas = np.full((input_size, input_size, 3), 114, dtype=np.uint8)
-    canvas[pad_y : pad_y + new_h, pad_x : pad_x + new_w] = resized
-
-    rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
-    tensor = np.transpose(rgb.astype(np.float32) / 255.0, (2, 0, 1))[np.newaxis, ...]
-    return np.ascontiguousarray(tensor), scale, pad_x, pad_y
-
-
 def resolve_val_dir(val_dir: Path) -> Path:
     if val_dir.is_dir():
         return val_dir
@@ -149,43 +139,27 @@ def run_benchmark(
 
         t0 = time.perf_counter()
         tensor, scale, pad_x, pad_y = preprocess_letterbox(image_bgr, input_size)
-        detections, feature_map = session.run(
-            ["detections", "feature_map"], {input_name: tensor}
+        detections, feature_map = session.run(["detections", "feature_map"], {input_name: tensor})
+        decoded = decode_predictions(
+            detections, scale, pad_x, pad_y, (orig_h, orig_w), min_confidence
         )
-        predictions = np.squeeze(detections).T
-
-        boxes_xywh, confidences, class_ids = [], [], []
-        for row in predictions:
-            scores = row[4:]
-            cls_id = int(np.argmax(scores))
-            score = float(scores[cls_id])
-            if score < min_confidence:
-                continue
-            cx, cy, w, h = row[:4]
-            xmin = (cx - w / 2.0 - pad_x) / scale
-            ymin = (cy - h / 2.0 - pad_y) / scale
-            boxes_xywh.append([float(xmin), float(ymin), float(w / scale), float(h / scale)])
-            confidences.append(score)
-            class_ids.append(cls_id)
-
-        indices = (
-            cv2.dnn.NMSBoxes(boxes_xywh, confidences, min_confidence, 0.45)
-            if boxes_xywh
-            else []
-        )
-        flat_indices = np.array(indices).flatten()
+        kept = class_aware_nms(decoded, min_confidence, 0.45)
+        decision = decide_part(kept, class_names=class_names)
+        if decision.decision == "AUTO_CLEAR":
+            triage_counts["auto_passed"] += 1
+        else:
+            triage_counts["manual-review"] += 1
 
         img_summary: list[str] = []
-        for idx_num, raw_idx in enumerate(flat_indices, start=1):
-            x, y, w, h = boxes_xywh[raw_idx]
+        for idx_num, row in enumerate(kept, start=1):
+            x, y, x2, y2, conf, class_id = row
             bbox = [
                 max(0, min(orig_w - 1, int(round(x)))),
                 max(0, min(orig_h - 1, int(round(y)))),
-                max(1, min(orig_w, int(round(x + w)))),
-                max(1, min(orig_h, int(round(y + h)))),
+                max(1, min(orig_w, int(round(x2)))),
+                max(1, min(orig_h, int(round(y2)))),
             ]
-            label = class_names[class_ids[raw_idx]]
-            conf = confidences[raw_idx]
+            label = class_names[int(class_id)]
 
             if label in ("bad_weld", "defect"):
                 bucket = "defects"
@@ -194,7 +168,6 @@ def run_benchmark(
             else:
                 bucket = "auto_passed"
 
-            triage_counts[bucket] += 1
             img_summary.append(f"{label}({conf:.2f}->{bucket})")
 
             if bucket in ("defects", "manual-review"):
@@ -212,7 +185,9 @@ def run_benchmark(
     if latencies_ms:
         print("\n--- Benchmark- & Triage-Zusammenfassung ---")
         print(f"Getestete Bilder:      {len(latencies_ms)}")
-        print(f"CPU-Latenz Ø / Median: {np.mean(latencies_ms):.1f} ms / {np.median(latencies_ms):.1f} ms")
+        print(
+            f"CPU-Latenz Ø / Median: {np.mean(latencies_ms):.1f} ms / {np.median(latencies_ms):.1f} ms"
+        )
         print(f"CPU-Latenz P95:        {np.percentile(latencies_ms, 95):.1f} ms")
         print(
             f"Triage-Ergebnis:       defects={triage_counts['defects']}, "
