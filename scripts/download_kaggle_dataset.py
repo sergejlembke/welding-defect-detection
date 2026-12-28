@@ -1,11 +1,9 @@
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
-def download_and_extract_kaggle_dataset(
-    dataset_slug: str, target_dir: Path
-) -> None:
+def download_and_extract_kaggle_dataset(dataset_slug: str, target_dir: Path) -> None:
     """Download and extract a Kaggle dataset using the official Kaggle API.
 
     Args:
@@ -15,10 +13,7 @@ def download_and_extract_kaggle_dataset(
     try:
         from kaggle.api.kaggle_api_extended import KaggleApi
     except ImportError:
-        print(
-            "[Error] Package 'kaggle' is not installed. "
-            "Please run 'pip install kaggle' first."
-        )
+        print("[Error] Package 'kaggle' is not installed. Please run 'pip install kaggle' first.")
         sys.exit(1)
 
     api = KaggleApi()
@@ -40,12 +35,8 @@ def download_and_extract_kaggle_dataset(
     print(f"[Info] Downloading Kaggle dataset '{dataset_slug}'...")
 
     try:
-        api.dataset_download_files(
-            dataset_slug, path=str(target_dir), unzip=True
-        )
-        print(
-            f"[Success] Dataset downloaded and extracted to: '{target_dir}'"
-        )
+        api.dataset_download_files(dataset_slug, path=str(target_dir), unzip=True)
+        print(f"[Success] Dataset downloaded and extracted to: '{target_dir}'")
     except Exception as e:
         print(f"[Error] Failed to download dataset: {e}")
         sys.exit(1)
@@ -70,9 +61,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    download_and_extract_kaggle_dataset(
-        args.dataset, Path(args.output_dir)
-    )
+    download_and_extract_kaggle_dataset(args.dataset, Path(args.output_dir))
 
 
 if __name__ == "__main__":
