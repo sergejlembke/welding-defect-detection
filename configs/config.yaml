@@ -8,10 +8,10 @@ batch_size: 128
 device: [0, 1, 2, 3]
 
 dataset:
-  data_yaml: "data/raw_welding_dataset/The Welding Defect Dataset - v2/The Welding Defect Dataset - v2/data.yaml"
+  data_yaml: "${hydra:runtime.cwd}/data/raw_welding_dataset/The Welding Defect Dataset - v2/The Welding Defect Dataset - v2/data.yaml"
 
 mlflow:
-  tracking_uri: "sqlite:///outputs/mlflow.db"
+  tracking_uri: "sqlite:///${hydra:runtime.cwd}/outputs/mlflow.db"
   experiment_name: "Welding_Defect_Inspection"
 
 hydra:
