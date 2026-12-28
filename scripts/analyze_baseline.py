@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import argparse
 import csv
-import os
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from ultralytics import YOLO
+
 from src.compare_onnx_models import evaluate_model
 
 CLASS_NAMES = ["Bad Weld", "Good Weld", "Defect"]
@@ -25,7 +26,10 @@ REJECT_IDS = {0, 2}
 CONF_THRESHOLDS = (0.05, 0.10, 0.25, 0.40)
 TAU_GOOD = (0.40, 0.50, 0.60, 0.70, 0.80)
 TAU_LOW = (0.05, 0.10, 0.20, 0.30, 0.40)
-DATA_YAML = ROOT / "data/raw_welding_dataset/The Welding Defect Dataset - v2/The Welding Defect Dataset - v2/data.yaml"
+DATA_YAML = (
+    ROOT
+    / "data/raw_welding_dataset/The Welding Defect Dataset - v2/The Welding Defect Dataset - v2/data.yaml"
+)
 WEIGHTS = ROOT / "outputs/yolov11_runs/run_20261106_124707/weights/best.pt"
 OUT = ROOT / "docs/experiments/assets/exp_01"
 
@@ -86,8 +90,7 @@ def collect_predictions(
     source: str | list[str] = str(image_dir)
     if max_images is not None:
         images = sorted(
-            p for p in image_dir.iterdir()
-            if p.suffix.lower() in {".jpg", ".jpeg", ".png"}
+            p for p in image_dir.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"}
         )[:max_images]
         source = [str(p) for p in images]
     results = model.predict(
@@ -110,7 +113,7 @@ def collect_predictions(
             cls = boxes.cls.detach().cpu().numpy().astype(int)
             predictions = [
                 {"class_id": int(c), "confidence": float(s), "box": b.tolist()}
-                for b, s, c in zip(xyxy, conf, cls)
+                for b, s, c in zip(xyxy, conf, cls, strict=False)
             ]
         height, width = result.orig_shape
         ground_truth = []
@@ -127,7 +130,9 @@ def collect_predictions(
                     ],
                 }
             )
-        records.append({"image": str(image_path), "predictions": predictions, "ground_truth": ground_truth})
+        records.append(
+            {"image": str(image_path), "predictions": predictions, "ground_truth": ground_truth}
+        )
     return records
 
 
@@ -140,24 +145,28 @@ def matched_recall(records: list[dict[str, Any]], threshold: float) -> dict[str,
             class_id = gt["class_id"]
             totals[class_id] += 1
             if any(
-                p["class_id"] == class_id and box_iou(np.asarray(p["box"]), np.asarray(gt["box"])) >= 0.5
+                p["class_id"] == class_id
+                and box_iou(np.asarray(p["box"]), np.asarray(gt["box"])) >= 0.5
                 for p in predictions
             ):
                 hits[class_id] += 1
     return {
-        CLASS_NAMES[i]: hits[i] / totals[i] if totals[i] else 0.0
-        for i in range(len(CLASS_NAMES))
+        CLASS_NAMES[i]: hits[i] / totals[i] if totals[i] else 0.0 for i in range(len(CLASS_NAMES))
     }
 
 
-def gating_metrics(records: list[dict[str, Any]], tau_good: float, tau_low: float) -> dict[str, float]:
+def gating_metrics(
+    records: list[dict[str, Any]], tau_good: float, tau_low: float
+) -> dict[str, float]:
     positive = auto_clear = escapes = reject_hits = reject_total = 0
     for record in records:
         gt_reject = any(g["class_id"] in REJECT_IDS for g in record["ground_truth"])
         positive += int(gt_reject)
         reject_total += sum(g["class_id"] in REJECT_IDS for g in record["ground_truth"])
         reject_predictions = [
-            p for p in record["predictions"] if p["class_id"] in REJECT_IDS and p["confidence"] >= tau_low
+            p
+            for p in record["predictions"]
+            if p["class_id"] in REJECT_IDS and p["confidence"] >= tau_low
         ]
         good_predictions = [
             p for p in record["predictions"] if p["class_id"] == 1 and p["confidence"] >= tau_good
@@ -167,7 +176,8 @@ def gating_metrics(records: list[dict[str, Any]], tau_good: float, tau_low: floa
         escapes += int(auto_clear_now and gt_reject)
         for gt in record["ground_truth"]:
             if gt["class_id"] in REJECT_IDS and any(
-                box_iou(np.asarray(p["box"]), np.asarray(gt["box"])) >= 0.5 for p in reject_predictions
+                box_iou(np.asarray(p["box"]), np.asarray(gt["box"])) >= 0.5
+                for p in reject_predictions
             ):
                 reject_hits += 1
     n = len(records)
@@ -222,7 +232,12 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 
 def copy_assets() -> None:
     source = ROOT / "outputs/yolov11_runs/run_20261106_124707"
-    for name in ("results.png", "BoxPR_curve.png", "BoxR_curve.png", "confusion_matrix_normalized.png"):
+    for name in (
+        "results.png",
+        "BoxPR_curve.png",
+        "BoxR_curve.png",
+        "confusion_matrix_normalized.png",
+    ):
         shutil.copy2(source / name, OUT / name)
     cam_files = sorted((ROOT / "outputs/cam_preview").glob("*.png"))
     selected = [next(p for p in cam_files if "defect_" in p.name)]
@@ -237,9 +252,7 @@ def onnx_comparison(max_images: int | None = None) -> dict[str, Any]:
     export_dir = ROOT / "outputs/onnx_export"
     meta = json.loads((export_dir / "model_meta.json").read_text(encoding="utf-8"))
     image_dir = split_dir("val")
-    images = sorted(
-        p for p in image_dir.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"}
-    )
+    images = sorted(p for p in image_dir.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
     if max_images is not None:
         images = images[:max_images]
     labels = image_dir.parent / "labels"
@@ -262,8 +275,12 @@ def onnx_comparison(max_images: int | None = None) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--device", default="mps", help="Ultralytics device; MPS falls back to CPU.")
-    parser.add_argument("--max-images", type=int, default=None, help="Limit smoke-test inference locally.")
+    parser.add_argument(
+        "--device", default="mps", help="Ultralytics device; MPS falls back to CPU."
+    )
+    parser.add_argument(
+        "--max-images", type=int, default=None, help="Limit smoke-test inference locally."
+    )
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     if not WEIGHTS.is_file():
@@ -287,11 +304,15 @@ def main() -> None:
             aggregate[split] = {"status": "skipped_local_smoke_test"}
         records = collect_predictions(model, split, device, args.max_images)
         for threshold in CONF_THRESHOLDS:
-            sweep_rows.append({"split": split, "conf": threshold, **matched_recall(records, threshold)})
+            sweep_rows.append(
+                {"split": split, "conf": threshold, **matched_recall(records, threshold)}
+            )
         for tau_good in TAU_GOOD:
             for tau_low in TAU_LOW:
                 gating_rows.append({"split": split, **gating_metrics(records, tau_good, tau_low)})
-    (OUT / "aggregate_metrics.json").write_text(json.dumps(aggregate, indent=2, default=json_default), encoding="utf-8")
+    (OUT / "aggregate_metrics.json").write_text(
+        json.dumps(aggregate, indent=2, default=json_default), encoding="utf-8"
+    )
     (OUT / "confidence_sweep.csv").unlink(missing_ok=True)
     write_csv(OUT / "confidence_sweep.csv", sweep_rows)
     (OUT / "gating_simulation.csv").unlink(missing_ok=True)
@@ -301,7 +322,8 @@ def main() -> None:
         encoding="utf-8",
     )
     (OUT / "onnx_comparison.json").write_text(
-        json.dumps(onnx_comparison(args.max_images), indent=2, default=json_default), encoding="utf-8"
+        json.dumps(onnx_comparison(args.max_images), indent=2, default=json_default),
+        encoding="utf-8",
     )
     copy_assets()
     print(json.dumps({"device": device, "aggregate": aggregate}, indent=2, default=json_default))
