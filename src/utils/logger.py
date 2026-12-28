@@ -16,6 +16,7 @@ def setup_logger(log_file: Path, logger_name: str = "pipeline_logger") -> loggin
 
     logger = logging.getLogger(logger_name)
     logger.setLevel(logging.INFO)
+    logger.propagate = False
     logger.handlers.clear()
 
     formatter = logging.Formatter(
