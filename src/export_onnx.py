@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import inspect
 import json
 import os
 from pathlib import Path
-import inspect
 
 import hydra
 import mlflow
 import numpy as np
+import onnx
 import onnxruntime as ort
 import torch
 import torch.nn as nn
@@ -15,10 +16,17 @@ from omegaconf import DictConfig
 from ultralytics import YOLO
 
 try:
+    from onnxconverter_common import float16
+except ImportError:  # Export dependency is optional for inference-only installations.
+    float16 = None
+
+try:
     from src.utils.logger import get_logger
+
     logger = get_logger(__name__)
 except ImportError:
     import logging
+
     logging.basicConfig(level=logging.INFO)
     logger = logging.getLogger(__name__)
 
@@ -68,6 +76,7 @@ def export_to_onnx(
 ) -> tuple[Path, Path]:
     export_dir.mkdir(parents=True, exist_ok=True)
     onnx_path = export_dir / "yolov11x_weld_cam.onnx"
+    fp16_path = export_dir / "yolov11x_weld_cam_fp16.onnx"
     meta_path = export_dir / "model_meta.json"
 
     logger.info(f"Lade Modell-Weights von: {weights_path}")
@@ -76,10 +85,10 @@ def export_to_onnx(
     # Klassen-Mapping direkt aus dem trainierten Modell auslesen ('Bad Weld', 'Good Weld', 'Defect')
     raw_names: dict[int, str] = yolo.names
     sorted_ids = sorted(raw_names.keys())
-    normalized_names = [
-        raw_names[i].strip().lower().replace(" ", "_") for i in sorted_ids
-    ]
-    logger.info(f"Erkanntes Klassen-Mapping: {dict(zip(sorted_ids, normalized_names))}")
+    normalized_names = [raw_names[i].strip().lower().replace(" ", "_") for i in sorted_ids]
+    logger.info(
+        f"Erkanntes Klassen-Mapping: {dict(zip(sorted_ids, normalized_names, strict=False))}"
+    )
 
     # Conv + BatchNorm fusionieren für schnellere CPU-Inferenz in ONNX Runtime
     yolo.fuse()
@@ -107,6 +116,11 @@ def export_to_onnx(
         str(onnx_path),
         **export_kwargs,
     )
+    if float16 is None:
+        raise RuntimeError("FP16 export requires the onnxconverter-common package")
+    fp16_model = float16.convert_float_to_float16(onnx.load(str(onnx_path)), keep_io_types=True)
+    onnx.save(fp16_model, str(fp16_path))
+    logger.info("FP16 ONNX export written to %s", fp16_path)
 
     # Numerischer Verifikationslauf mit ONNX Runtime
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
@@ -132,6 +146,7 @@ def export_to_onnx(
         "raw_class_names": {str(k): v for k, v in raw_names.items()},
         "normalized_class_names": normalized_names,
         "feature_map_shape": list(ort_features.shape),
+        "onnx_models": {"fp32": str(onnx_path), "fp16": str(fp16_path)},
     }
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
