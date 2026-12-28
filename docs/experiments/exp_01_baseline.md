@@ -1,6 +1,6 @@
 # Experiment 01 — Baseline Evaluation
 
-**Status:** Validation baseline established; test-split, confidence-sweep, and gating-grid results are pending the A100 rerun of `scripts/analyze_baseline.py --device 0`.
+**Status:** Validation, test-split, confidence-sweep, gating-grid, and ONNX comparison outputs are complete. The ONNX benchmark hardware was a local MacBook CPU; the reported model metrics come from the A100 YOLOv11x split evaluation.
 
 ## 1. Setup and data
 
@@ -31,29 +31,38 @@ Nested labels are semantically overlapping: 174/273 val Defect boxes (63.7%) ove
 | Split | P | R | mAP50 | mAP50-95 |
 |---|---:|---:|---:|---:|
 | Val | 0.7084 | 0.6739 | 0.6814 | 0.4248 |
-| Test | `[Pending A100 run]` | `[Pending A100 run]` | `[Pending A100 run]` | `[Pending A100 run]` |
+| Test | 0.633736 | 0.674129 | 0.696685 | 0.405521 |
 
 ### Per-class validation
 
 | Class | P | R | AP50 | AP50-95 |
 |---|---:|---:|---:|---:|
-| Bad Weld | `[Pending A100 run]` | `[Pending A100 run]` | 0.743 | `[Pending A100 run]` |
-| Good Weld | `[Pending A100 run]` | `[Pending A100 run]` | 0.834 | `[Pending A100 run]` |
-| Defect | `[Pending A100 run]` | `[Pending A100 run]` | 0.468 | `[Pending A100 run]` |
+| Bad Weld | 0.703483 | 0.783505 | 0.742539 | 0.485282 |
+| Good Weld | 0.759518 | 0.805970 | 0.834210 | 0.578131 |
+| Defect | 0.661974 | 0.432234 | 0.467651 | 0.211480 |
 
-The per-class recall values below approximately 0.784 Bad Weld, 0.806 Good Weld, and 0.432 Defect correspond to the user's logged operating-point interpretation near conf 0.40. These will be regenerated directly from `metrics.box.class_result(i)` by the A100 script.
+The measured val recall values are 0.783505 for Bad Weld, 0.805970 for Good Weld, and 0.432234 for Defect.
 
 ### Test per-class
 
 | Class | P | R | AP50 | AP50-95 |
 |---|---:|---:|---:|---:|
-| Bad Weld | `[Pending A100 run]` | `[Pending A100 run]` | `[Pending A100 run]` | `[Pending A100 run]` |
-| Good Weld | `[Pending A100 run]` | `[Pending A100 run]` | `[Pending A100 run]` | `[Pending A100 run]` |
-| Defect | `[Pending A100 run]` | `[Pending A100 run]` | `[Pending A100 run]` | `[Pending A100 run]` |
+| Bad Weld | 0.810451 | 0.768421 | 0.873759 | 0.526266 |
+| Good Weld | 0.632011 | 0.777778 | 0.764815 | 0.481053 |
+| Defect | 0.458746 | 0.476187 | 0.451481 | 0.209243 |
 
 ### Confidence sweep
 
-`[Pending A100 run of scripts/analyze_baseline.py; required conf sweep: 0.05, 0.10, 0.25, 0.40 on val and test.]`
+| Split | conf | Bad Weld recall | Good Weld recall | Defect recall |
+|---|---:|---:|---:|---:|
+| Val | 0.05 | 0.850515 | 0.901493 | 0.604396 |
+| Val | 0.10 | 0.835052 | 0.883582 | 0.578755 |
+| Val | 0.25 | 0.814433 | 0.859701 | 0.505495 |
+| Val | 0.40 | 0.783505 | 0.823881 | 0.446886 |
+| Test | 0.05 | 0.852632 | 0.897436 | 0.629213 |
+| Test | 0.10 | 0.831579 | 0.863248 | 0.617978 |
+| Test | 0.25 | 0.821053 | 0.837607 | 0.550562 |
+| Test | 0.40 | 0.768421 | 0.794872 | 0.449438 |
 
 Available R-curve evidence: Defect recall is approximately 0.43 at conf 0.40, approximately 0.57 at 0.10, with a ceiling near 0.77 when conf approaches zero.
 
@@ -90,9 +99,20 @@ The first budget segment is unstable: validation losses are NaN in epochs 1-9, 1
 | Export format | ONNX opset 17 | Static QDQ, per-channel |
 | Input / feature map | 640, detections `(1,7,8400)`, feature_map `(1,768,40,40)` | Same exported model bundle |
 | FP32 max output difference | 1.19e-3 vs. PyTorch | Not applicable |
-| Size / latency / mAP50 / triage | `[Pending A100 or recorded benchmark rerun]` | `[Pending A100 or recorded benchmark rerun]` |
+| Model size | 227.651 MB | 67.826 MB |
+| Mean latency (283 val images) | 1274.021 ms | 945.435 ms |
+| Median latency | 1236.832 ms | 928.355 ms |
+| P95 latency | 1630.109 ms | 1312.631 ms |
+| Throughput | 47.095 images/min | 63.463 images/min |
+| mAP50 | 0.621050 | 0.350264 |
+| Bad Weld AP50 | 0.635173 | 0.351346 |
+| Good Weld AP50 | 0.788168 | 0.401574 |
+| Defect AP50 | 0.439809 | 0.297873 |
+| Legacy defect triage count | 333 | 201 |
+| Legacy manual-review count | 157 | 248 |
+| Legacy auto-passed count | 176 | 129 |
 
-The baseline FP32 export verification passed; INT8 is static QDQ with the detect head kept in FP32 and 100 val-split calibration images. This calibration/re-evaluation overlap is biased. Local hardware is an i7-7Y75 CPU and is not suitable for the production benchmark; the table should be regenerated on the university host, where hardware must be recorded explicitly.
+The baseline FP32 export verification passed; INT8 is static QDQ with the detect head kept in FP32 and 100 val-split calibration images. This calibration/re-evaluation overlap is biased. The benchmark above ran on the local MacBook i7-7Y75 CPU, so its latency is not representative of A100 or production hardware. INT8 is 70.2% smaller and 25.8% faster by mean latency here, but mAP50 falls from 0.621050 to 0.350264 (-27.08 percentage points). Per-class AP50 falls from 0.635173 to 0.351346 for Bad Weld, 0.788168 to 0.401574 for Good Weld, and 0.439809 to 0.297873 for Defect.
 
 ### Fail-Safe gating simulation
 
@@ -104,7 +124,60 @@ Fail-safe gate definition:
 
 The `(tau_good, tau_low)` grid is `tau_good in {0.40, 0.50, 0.60, 0.70, 0.80}` and `tau_low in {0.05, 0.10, 0.20, 0.30, 0.40}`.
 
-`[Pending A100 run: val and test escape rate, auto-clear rate, HITL review rate, and merged Bad Weld union Defect recall for every grid point.]`
+The complete measured grid is below. Escape rate denotes parts with Bad Weld/Defect ground truth that are auto-cleared; HITL review rate is `1 - auto-clear rate`.
+
+| Split | tau_good | tau_low | Escape rate | Auto-clear rate | HITL review rate | Merged reject recall |
+|---|---:|---:|---:|---:|---:|---:|
+| Val | 0.40 | 0.05 | 1.2048% | 29.6819% | 70.3180% | 72.5910% |
+| Val | 0.40 | 0.10 | 3.6145% | 33.5689% | 66.4310% | 70.6638% |
+| Val | 0.40 | 0.20 | 3.6145% | 33.9223% | 66.0777% | 67.6660% |
+| Val | 0.40 | 0.30 | 4.2169% | 35.6890% | 64.3110% | 64.2398% |
+| Val | 0.40 | 0.40 | 5.4217% | 37.8092% | 62.1908% | 60.8137% |
+| Val | 0.50 | 0.05 | 1.2048% | 27.5618% | 72.4382% | 72.5910% |
+| Val | 0.50 | 0.10 | 3.6145% | 31.0954% | 68.9046% | 70.6638% |
+| Val | 0.50 | 0.20 | 3.6145% | 31.4488% | 68.5512% | 67.6660% |
+| Val | 0.50 | 0.30 | 4.2169% | 32.5088% | 67.4912% | 64.2398% |
+| Val | 0.50 | 0.40 | 4.8193% | 34.2756% | 65.7244% | 60.8137% |
+| Val | 0.60 | 0.05 | 1.2048% | 27.2085% | 72.7915% | 72.5910% |
+| Val | 0.60 | 0.10 | 3.6145% | 30.7420% | 69.2580% | 70.6638% |
+| Val | 0.60 | 0.20 | 3.6145% | 31.0954% | 68.9046% | 67.6660% |
+| Val | 0.60 | 0.30 | 4.2169% | 32.1555% | 67.8445% | 64.2398% |
+| Val | 0.60 | 0.40 | 4.8193% | 33.9223% | 66.0777% | 60.8137% |
+| Val | 0.70 | 0.05 | 1.2048% | 24.0283% | 75.9717% | 72.5910% |
+| Val | 0.70 | 0.10 | 3.6145% | 27.2085% | 72.7915% | 70.6638% |
+| Val | 0.70 | 0.20 | 3.6145% | 27.5618% | 72.4382% | 67.6660% |
+| Val | 0.70 | 0.30 | 4.2169% | 28.2686% | 71.7314% | 64.2398% |
+| Val | 0.70 | 0.40 | 4.8193% | 29.6820% | 70.3180% | 60.8137% |
+| Val | 0.80 | 0.05 | 1.2048% | 13.4276% | 86.5724% | 72.5910% |
+| Val | 0.80 | 0.10 | 2.4096% | 15.5477% | 84.4523% | 70.6638% |
+| Val | 0.80 | 0.20 | 2.4096% | 15.5477% | 84.4523% | 67.6660% |
+| Val | 0.80 | 0.30 | 2.4096% | 15.5477% | 84.4523% | 64.2398% |
+| Val | 0.80 | 0.40 | 2.4096% | 15.9011% | 84.0989% | 60.8137% |
+| Test | 0.40 | 0.05 | 1.4286% | 33.3333% | 66.6667% | 77.1739% |
+| Test | 0.40 | 0.10 | 2.8571% | 35.7143% | 64.2857% | 75.5435% |
+| Test | 0.40 | 0.20 | 2.8571% | 38.0952% | 61.9048% | 72.8261% |
+| Test | 0.40 | 0.30 | 4.2857% | 38.8889% | 61.1111% | 68.4783% |
+| Test | 0.40 | 0.40 | 5.7143% | 39.6825% | 60.3175% | 65.2174% |
+| Test | 0.50 | 0.05 | 1.4286% | 32.5397% | 67.4603% | 77.1739% |
+| Test | 0.50 | 0.10 | 2.8571% | 34.9206% | 65.0794% | 75.5435% |
+| Test | 0.50 | 0.20 | 2.8571% | 36.5079% | 63.4921% | 72.8261% |
+| Test | 0.50 | 0.30 | 4.2857% | 37.3016% | 62.6984% | 68.4783% |
+| Test | 0.50 | 0.40 | 5.7143% | 38.0952% | 61.9048% | 65.2174% |
+| Test | 0.60 | 0.05 | 1.4286% | 26.1905% | 73.8095% | 77.1739% |
+| Test | 0.60 | 0.10 | 1.4286% | 27.7778% | 72.2222% | 75.5435% |
+| Test | 0.60 | 0.20 | 1.4286% | 28.5714% | 71.4286% | 72.8261% |
+| Test | 0.60 | 0.30 | 2.8571% | 29.3651% | 70.6349% | 68.4783% |
+| Test | 0.60 | 0.40 | 4.2857% | 30.1587% | 69.8413% | 65.2174% |
+| Test | 0.70 | 0.05 | 1.4286% | 21.4286% | 78.5714% | 77.1739% |
+| Test | 0.70 | 0.10 | 1.4286% | 23.0159% | 76.9841% | 75.5435% |
+| Test | 0.70 | 0.20 | 1.4286% | 23.8095% | 76.1905% | 72.8261% |
+| Test | 0.70 | 0.30 | 2.8571% | 24.6032% | 75.3968% | 68.4783% |
+| Test | 0.70 | 0.40 | 4.2857% | 25.3968% | 74.6032% | 65.2174% |
+| Test | 0.80 | 0.05 | 1.4286% | 10.3175% | 89.6825% | 77.1739% |
+| Test | 0.80 | 0.10 | 1.4286% | 11.1111% | 88.8889% | 75.5435% |
+| Test | 0.80 | 0.20 | 1.4286% | 11.1111% | 88.8889% | 72.8261% |
+| Test | 0.80 | 0.30 | 1.4286% | 11.1111% | 88.8889% | 68.4783% |
+| Test | 0.80 | 0.40 | 1.4286% | 11.1111% | 88.8889% | 65.2174% |
 
 ### CAM previews
 
