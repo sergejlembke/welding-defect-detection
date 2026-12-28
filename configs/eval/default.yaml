@@ -1,0 +1,9 @@
+split: val
+conf: 0.001
+iou: 0.45
+batch: 16
+sweep:
+  tau_good_clear: [0.55]
+  tau_low: [0.05]
+paths:
+  data: ${hydra:runtime.cwd}/data/raw_welding_dataset/The Welding Defect Dataset - v2/The Welding Defect Dataset - v2/data.yaml
