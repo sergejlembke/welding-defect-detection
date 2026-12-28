@@ -1,0 +1,5 @@
+{
+  "device": "2",
+  "weights": "/home/selem001/GitHub_repos/welding-defect-detection/outputs/yolov11_runs/run_20261106_124707/weights/best.pt",
+  "data": "/home/selem001/GitHub_repos/welding-defect-detection/data/raw_welding_dataset/The Welding Defect Dataset - v2/The Welding Defect Dataset - v2/data.yaml"
+}
