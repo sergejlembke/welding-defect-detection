@@ -4,7 +4,7 @@ defaults:
 
 epochs: 175
 imgsz: 640
-batch_size: 64
+batch_size: 128
 device: [0, 1, 2, 3]
 
 dataset:
