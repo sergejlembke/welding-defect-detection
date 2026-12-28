@@ -11,6 +11,7 @@ import mlflow
 from omegaconf import DictConfig, OmegaConf
 from ultralytics import YOLO
 
+from src.gating import GatingConfig
 from src.utils.logger import setup_logger
 
 
@@ -82,8 +83,10 @@ def main(cfg: DictConfig) -> None:
         metrics = model.val(
             data=cfg.dataset.data_yaml,
             imgsz=cfg.imgsz,
-            batch=cfg.batch_size,
-            split="val",
+            batch=cfg.get("eval", {}).get("batch", cfg.get("batch_size", 16)),
+            split=cfg.get("eval", {}).get("split", "val"),
+            conf=cfg.get("eval", {}).get("conf", 0.001),
+            iou=cfg.get("eval", {}).get("iou", 0.45),
             project=str(run_dir),
             name="eval",
             exist_ok=True,
@@ -98,6 +101,23 @@ def main(cfg: DictConfig) -> None:
         logger.info(
             f"Evaluation Metrics -> mAP50: {map50:.4f} | mAP50-95: {map50_95:.4f} | "
             f"Precision: {precision:.4f} | Recall: {recall:.4f}"
+        )
+        names = getattr(metrics, "names", model.names)
+        for class_id, class_name in enumerate(names.values() if isinstance(names, dict) else names):
+            precision_i, recall_i, ap50_i, ap_i = metrics.box.class_result(class_id)
+            mlflow.log_metrics(
+                {
+                    f"eval/{class_name}/precision": float(precision_i),
+                    f"eval/{class_name}/recall": float(recall_i),
+                    f"eval/{class_name}/mAP50": float(ap50_i),
+                    f"eval/{class_name}/mAP50_95": float(ap_i),
+                }
+            )
+        mlflow.log_params(
+            {
+                "gating_tau_good_clear": GatingConfig().tau_good_clear,
+                "gating_tau_low": GatingConfig().tau_low_defect,
+            }
         )
 
         # Log metrics to MLflow
